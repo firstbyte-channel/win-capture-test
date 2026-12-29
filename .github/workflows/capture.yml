@@ -34,6 +34,21 @@ jobs:
           ffmpeg -version | Select-Object -First 1
           exit 0
 
+      - name: Record the bare desktop as it ships
+        shell: pwsh
+        run: |
+          Start-Sleep -Seconds 3
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $bmp = New-Object System.Drawing.Bitmap 1024, 768
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\desktop.png")
+          $g.Dispose(); $bmp.Dispose()
+          ffmpeg -y -hide_banner -loglevel warning -f gdigrab -framerate 10 -i desktop -t 3 -pix_fmt yuv420p desktop.mp4 2> desktop.log
+          "desktop.mp4 bytes: " + (Get-Item desktop.mp4).Length
+          exit 0
+
       - name: Show a window then record the desktop with gdigrab
         shell: pwsh
         run: |
@@ -112,3 +127,6 @@ jobs:
             frame.png
             copyfromscreen.png
             gdigrab.log
+            desktop.png
+            desktop.mp4
+            desktop.log
