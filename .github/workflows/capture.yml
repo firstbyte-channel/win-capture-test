@@ -1,0 +1,90 @@
+name: windows-desktop-capture-test
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  capture:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Session and display facts
+        shell: pwsh
+        run: |
+          "process session id : " + [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+          "user               : " + (whoami)
+          "---- query session ----"
+          query session
+          "---- video controller ----"
+          Get-CimInstance Win32_VideoController | ForEach-Object { "name=" + $_.Name + " res=" + $_.CurrentHorizontalResolution + "x" + $_.CurrentVerticalResolution }
+          "---- virtual screen ----"
+          Add-Type -AssemblyName System.Windows.Forms
+          "virtual screen: " + [System.Windows.Forms.SystemInformation]::VirtualScreen.ToString()
+          "explorer processes: " + (Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object).Count
+
+      - name: Put something visible on the desktop
+        shell: pwsh
+        run: |
+          $p = Start-Process notepad -PassThru
+          Start-Sleep -Seconds 3
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.SendKeys]::SendWait("First Byte capture test")
+          Start-Sleep -Seconds 1
+          "notepad pid: " + $p.Id
+
+      - name: Install ffmpeg if missing
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg -y --no-progress
+            $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
+          }
+          ffmpeg -version | Select-Object -First 1
+
+      - name: Capture the desktop
+        shell: pwsh
+        run: |
+          ffmpeg -y -hide_banner -loglevel warning -f gdigrab -framerate 10 -i desktop -t 4 -pix_fmt yuv420p cap.mp4 2> gdigrab.log
+          "ffmpeg exit code: " + $LASTEXITCODE
+          if (Test-Path gdigrab.log) { Get-Content gdigrab.log }
+          if (Test-Path cap.mp4) { "cap.mp4 bytes: " + (Get-Item cap.mp4).Length } else { "cap.mp4 MISSING" }
+
+      - name: Analyse the capture
+        shell: pwsh
+        run: |
+          if (Test-Path cap.mp4) {
+            ffprobe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate -of default=noprint_wrappers=1 cap.mp4
+            ffmpeg -y -hide_banner -loglevel error -i cap.mp4 -vf "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=yavg.txt" -f null -
+            "YAVG per frame:"; Get-Content yavg.txt
+            ffmpeg -y -hide_banner -loglevel error -ss 2 -i cap.mp4 -frames:v 1 frame.png
+            Add-Type -AssemblyName System.Drawing
+            $b = [System.Drawing.Bitmap]::FromFile((Resolve-Path frame.png))
+            $sum = 0.0; $n = 0
+            for ($x=0; $x -lt $b.Width; $x+=16) { for ($y=0; $y -lt $b.Height; $y+=16) { $c=$b.GetPixel($x,$y); $sum += ($c.R+$c.G+$c.B)/3; $n++ } }
+            "frame size: " + $b.Width + "x" + $b.Height
+            "mean pixel (0=black): " + [math]::Round($sum/$n,2)
+            $b.Dispose()
+          }
+
+      - name: Contact sheet as base64
+        shell: pwsh
+        run: |
+          if (Test-Path cap.mp4) {
+            ffmpeg -y -hide_banner -loglevel error -i cap.mp4 -vf "fps=1,scale=480:-1,tile=2x2" -frames:v 1 sheet.png
+            if (Test-Path sheet.png) {
+              $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("sheet.png"))
+              "SHEET_B64_LEN=" + $b64.Length
+              for ($i=0; $i -lt $b64.Length; $i+=3000) { "SHEET_B64:" + $b64.Substring($i, [math]::Min(3000, $b64.Length-$i)) }
+            } else { "sheet.png MISSING" }
+          }
+
+      - name: Upload the capture
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: capture
+          path: |
+            cap.mp4
+            sheet.png
+            frame.png
