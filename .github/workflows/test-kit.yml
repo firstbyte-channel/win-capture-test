@@ -1,0 +1,64 @@
+name: kit-test
+
+on:
+  push:
+    paths:
+      - 'firstbyte_capture.ps1'
+      - '.github/workflows/test-kit.yml'
+  workflow_dispatch:
+
+jobs:
+  kit:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Session facts
+        shell: pwsh
+        run: |
+          "session id: " + [System.Diagnostics.Process]::GetCurrentProcess().SessionId
+          query session
+          Get-CimInstance Win32_VideoController | ForEach-Object { "display=" + $_.Name + " " + $_.CurrentHorizontalResolution + "x" + $_.CurrentVerticalResolution }
+          exit 0
+
+      - name: Run the capture kit the way the user will
+        shell: pwsh
+        run: |
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\firstbyte_capture.ps1 -SimulatedSsid "FB-Test" -Duration 16 -OutDir "$PWD\out"
+          "kit exit code: $LASTEXITCODE"
+          Get-ChildItem -Path .\out -ErrorAction SilentlyContinue | ForEach-Object { "file: " + $_.Name + " " + $_.Length + " bytes" }
+          exit 0
+
+      - name: Inspect the mp4 the kit produced
+        shell: pwsh
+        run: |
+          $ff = Get-ChildItem -Path (Join-Path $env:LOCALAPPDATA 'FirstByte\ffmpeg') -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $ff) { $ff = Get-Command ffmpeg.exe -ErrorAction SilentlyContinue }
+          if (-not $ff) { "no ffmpeg to inspect with"; exit 0 }
+          "ffmpeg used by kit: " + $ff.FullName
+          $mp4 = Get-ChildItem -Path .\out -Filter *.mp4 -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $mp4) { "NO MP4 PRODUCED"; exit 0 }
+          $probe = Join-Path (Split-Path $ff.FullName) 'ffprobe.exe'
+          & $probe -v error -show_entries stream=width,height,nb_frames,avg_frame_rate -show_entries format=duration -of default=noprint_wrappers=1 $mp4.FullName
+          & $ff.FullName -y -hide_banner -loglevel error -i $mp4.FullName -vf "fps=1,scale=420:-1,tile=3x2" -frames:v 1 sheet.png
+          & $ff.FullName -y -hide_banner -loglevel error -ss 11 -i $mp4.FullName -frames:v 1 frame11.png
+          if (Test-Path frame11.png) {
+            Add-Type -AssemblyName System.Drawing
+            $b = [System.Drawing.Bitmap]::FromFile((Resolve-Path frame11.png))
+            $sum = 0.0; $n = 0
+            for ($x=0; $x -lt $b.Width; $x+=16) { for ($y=0; $y -lt $b.Height; $y+=16) { $c=$b.GetPixel($x,$y); $sum += ($c.R+$c.G+$c.B)/3; $n++ } }
+            "frame 11 mean pixel (0=black): " + [math]::Round($sum/$n,2)
+            $b.Dispose()
+          }
+          exit 0
+
+      - name: Upload
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kit-output
+          path: |
+            out/*.mp4
+            sheet.png
+            frame11.png
