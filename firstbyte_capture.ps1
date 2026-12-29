@@ -227,7 +227,8 @@ Say ("Saved: " + $outFile + "  (" + $sizeMB + " MB)") 'Green'
 
 $ffprobe = Join-Path (Split-Path $ffmpeg) 'ffprobe.exe'
 if (Test-Path $ffprobe) {
-    $dims = & $ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $outFile 2>$null
+    $dims = ((& $ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=p=0 $outFile 2>$null) -join '')
+    $dims = ($dims -replace ',', 'x').Trim()
     Say ("Recorded frame size: " + $dims) 'Green'
     $screen = Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue |
               Where-Object { $_.CurrentHorizontalResolution } | Select-Object -First 1
