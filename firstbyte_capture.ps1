@@ -145,17 +145,8 @@ $stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'
 $outFile = Join-Path $OutDir ("FirstByte_wifi_" + $stamp + ".mp4")
 
 Head 'Opening Command Prompt'
-$cmdTitle = 'First Byte Capture'
-$cmdProc = Start-Process -FilePath 'cmd.exe' -WindowStyle Normal -PassThru -ArgumentList @(
-    '/k', ('title ' + $cmdTitle + ' && mode con: cols=96 lines=26'))
-
-for ($i = 0; $i -lt 24; $i++) {
-    Start-Sleep -Milliseconds 250
-    $cmdProc.Refresh()
-    if ($cmdProc.HasExited) { break }
-    if ($cmdProc.MainWindowHandle -ne 0) { break }
-}
-if ($cmdProc.HasExited) { throw 'The Command Prompt window closed straight away. Run the script again.' }
+$titleTag = 'First Byte Capture ' + (Get-Random -Minimum 1000 -Maximum 9999)
+$cmdProc = Start-Process -FilePath 'cmd.exe' -WindowStyle Normal -PassThru -ArgumentList @('/k', ('title ' + $titleTag))
 
 Add-Type -Namespace FirstByte -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
@@ -163,21 +154,31 @@ Add-Type -Namespace FirstByte -Name Win -MemberDefinition @'
 '@
 
 $shell = New-Object -ComObject WScript.Shell
-$focused = $false
-for ($i = 0; $i -lt 8 -and -not $focused; $i++) {
-    $focused = [bool]$shell.AppActivate($cmdProc.Id)
-    if (-not $focused) { $focused = [bool]$shell.AppActivate($cmdTitle) }
-    if (-not $focused -and $cmdProc.MainWindowHandle -ne 0) {
-        [void][FirstByte.Win]::ShowWindow($cmdProc.MainWindowHandle, 9)
-        [void][FirstByte.Win]::SetForegroundWindow($cmdProc.MainWindowHandle)
-        Start-Sleep -Milliseconds 400
-        $focused = [bool]$shell.AppActivate($cmdProc.Id)
-    }
-    if (-not $focused) { Start-Sleep -Milliseconds 500 }
+$hostProc = $null
+for ($i = 0; $i -lt 40 -and -not $hostProc; $i++) {
+    Start-Sleep -Milliseconds 250
+    if ($cmdProc.HasExited) { break }
+    $hostProc = Get-Process -ErrorAction SilentlyContinue |
+                Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like ('*' + $titleTag + '*') } |
+                Select-Object -First 1
 }
-Start-Sleep -Milliseconds 600
+if (-not $hostProc) {
+    Say 'The Command Prompt window did not open. Run the script again.' 'Red'
+    throw 'Command Prompt window not found.'
+}
+Say ('Command Prompt window: ' + $hostProc.ProcessName + ' - ' + $hostProc.MainWindowTitle) 'Gray'
+
+$focused = $false
+for ($i = 0; $i -lt 6 -and -not $focused; $i++) {
+    [void][FirstByte.Win]::ShowWindow($hostProc.MainWindowHandle, 9)
+    [void][FirstByte.Win]::SetForegroundWindow($hostProc.MainWindowHandle)
+    Start-Sleep -Milliseconds 300
+    $focused = [bool]$shell.AppActivate($hostProc.Id)
+    if (-not $focused) { $focused = [bool]$shell.AppActivate($hostProc.MainWindowTitle) }
+    if (-not $focused) { Start-Sleep -Milliseconds 400 }
+}
+Start-Sleep -Milliseconds 700
 if (-not $focused) {
-    Say ('Command Prompt window handle: ' + $cmdProc.MainWindowHandle) 'Yellow'
     Say 'Could not bring the Command Prompt window to the front. Close other windows and run again.' 'Red'
     throw 'Command Prompt did not take focus.'
 }
