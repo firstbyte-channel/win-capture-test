@@ -34,6 +34,21 @@ jobs:
           ffmpeg -version | Select-Object -First 1
           exit 0
 
+      - name: Wireless check
+        shell: pwsh
+        run: |
+          "---- netsh wlan show interfaces ----"
+          netsh wlan show interfaces
+          "netsh interfaces exit code: " + $LASTEXITCODE
+          "---- netsh wlan show drivers ----"
+          netsh wlan show drivers
+          "netsh drivers exit code: " + $LASTEXITCODE
+          "---- adapters ----"
+          Get-NetAdapter | ForEach-Object { $_.Name + " | " + $_.InterfaceDescription + " | " + $_.Status }
+          "---- WlanSvc ----"
+          Get-Service WlanSvc -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + " " + $_.Status }
+          exit 0
+
       - name: Record the bare desktop as it ships
         shell: pwsh
         run: |
