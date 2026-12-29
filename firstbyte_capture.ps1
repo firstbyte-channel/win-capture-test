@@ -26,7 +26,10 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-function Say($text, $color = 'Gray') { Write-Host $text -ForegroundColor $color }
+function Say($text, $color = 'Gray', [switch]$NoNewline) {
+    if ($NoNewline) { Write-Host $text -ForegroundColor $color -NoNewline }
+    else { Write-Host $text -ForegroundColor $color }
+}
 function Head($text) { Write-Host ''; Write-Host "== $text" -ForegroundColor Cyan }
 
 # ---------------------------------------------------------------- elevation
@@ -88,7 +91,7 @@ function Resolve-Ffmpeg {
 
 # ---------------------------------------------------------------- which network
 function Get-CurrentSsid {
-    if ($SimulatedSsid) { return $SimulatedSsid }
+    if ($SimulatedSsid) { Say ('Using a simulated network name for testing: ' + $SimulatedSsid) 'Magenta'; return $SimulatedSsid }
     $raw = & netsh wlan show interfaces 2>$null
     $line = $raw | Where-Object { $_ -match '^\s+SSID\s+:\s*(.+)$' } | Select-Object -First 1
     if (-not $line) { return '' }
@@ -186,7 +189,7 @@ Start-Sleep -Milliseconds 2200
 Type-Slow ('netsh wlan show profile name="' + $ssid + '" key=clear')
 $shell.SendKeys('{ENTER}')
 
-$rec | Wait-Process -Timeout ($Duration + 30) -ErrorAction SilentlyContinue
+Wait-Process -Id $rec.Id -Timeout ($Duration + 30) -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
 
 Head 'Result'
