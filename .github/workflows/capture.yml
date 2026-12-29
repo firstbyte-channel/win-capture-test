@@ -13,7 +13,7 @@ jobs:
         shell: pwsh
         run: |
           "process session id : " + [System.Diagnostics.Process]::GetCurrentProcess().SessionId
-          "user               : " + (whoami)
+          "user : " + (whoami)
           "---- query session ----"
           query session
           "---- video controller ----"
@@ -22,16 +22,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms
           "virtual screen: " + [System.Windows.Forms.SystemInformation]::VirtualScreen.ToString()
           "explorer processes: " + (Get-Process explorer -ErrorAction SilentlyContinue | Measure-Object).Count
-
-      - name: Put something visible on the desktop
-        shell: pwsh
-        run: |
-          $p = Start-Process notepad -PassThru
-          Start-Sleep -Seconds 3
-          Add-Type -AssemblyName System.Windows.Forms
-          [System.Windows.Forms.SendKeys]::SendWait("First Byte capture test")
-          Start-Sleep -Seconds 1
-          "notepad pid: " + $p.Id
+          exit 0
 
       - name: Install ffmpeg if missing
         shell: pwsh
@@ -41,14 +32,43 @@ jobs:
             $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [System.Environment]::GetEnvironmentVariable("Path","User")
           }
           ffmpeg -version | Select-Object -First 1
+          exit 0
 
-      - name: Capture the desktop
+      - name: Show a window then record the desktop with gdigrab
         shell: pwsh
         run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Add-Type -AssemblyName System.Drawing
+          $f = New-Object System.Windows.Forms.Form
+          $f.FormBorderStyle = 'None'
+          $f.StartPosition = 'Manual'
+          $f.Bounds = New-Object System.Drawing.Rectangle(0, 0, 1024, 768)
+          $f.BackColor = [System.Drawing.Color]::FromArgb(0, 150, 255)
+          $l = New-Object System.Windows.Forms.Label
+          $l.Text = 'First Byte capture test'
+          $l.Font = New-Object System.Drawing.Font('Segoe UI', 44)
+          $l.ForeColor = [System.Drawing.Color]::White
+          $l.AutoSize = $true
+          $l.Location = New-Object System.Drawing.Point(40, 320)
+          $f.Controls.Add($l)
+          $f.TopMost = $true
+          $f.Show()
+          $sw = [System.Diagnostics.Stopwatch]::StartNew()
+          while ($sw.Elapsed.TotalSeconds -lt 2) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 50 }
+          "form visible: " + $f.Visible
+          $bmp = New-Object System.Drawing.Bitmap 1024, 768
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen(0, 0, 0, 0, $bmp.Size)
+          $bmp.Save("$PWD\copyfromscreen.png")
+          $sum = 0.0; $n = 0
+          for ($x=0; $x -lt $bmp.Width; $x+=32) { for ($y=0; $y -lt $bmp.Height; $y+=32) { $c=$bmp.GetPixel($x,$y); $sum += ($c.R+$c.G+$c.B)/3; $n++ } }
+          "copyfromscreen mean pixel (0=black): " + [math]::Round($sum/$n,2)
+          $g.Dispose(); $bmp.Dispose()
           ffmpeg -y -hide_banner -loglevel warning -f gdigrab -framerate 10 -i desktop -t 4 -pix_fmt yuv420p cap.mp4 2> gdigrab.log
           "ffmpeg exit code: " + $LASTEXITCODE
           if (Test-Path gdigrab.log) { Get-Content gdigrab.log }
           if (Test-Path cap.mp4) { "cap.mp4 bytes: " + (Get-Item cap.mp4).Length } else { "cap.mp4 MISSING" }
+          exit 0
 
       - name: Analyse the capture
         shell: pwsh
@@ -63,9 +83,10 @@ jobs:
             $sum = 0.0; $n = 0
             for ($x=0; $x -lt $b.Width; $x+=16) { for ($y=0; $y -lt $b.Height; $y+=16) { $c=$b.GetPixel($x,$y); $sum += ($c.R+$c.G+$c.B)/3; $n++ } }
             "frame size: " + $b.Width + "x" + $b.Height
-            "mean pixel (0=black): " + [math]::Round($sum/$n,2)
+            "frame mean pixel (0=black): " + [math]::Round($sum/$n,2)
             $b.Dispose()
-          }
+          } else { "no cap.mp4 to analyse" }
+          exit 0
 
       - name: Contact sheet as base64
         shell: pwsh
@@ -77,7 +98,8 @@ jobs:
               "SHEET_B64_LEN=" + $b64.Length
               for ($i=0; $i -lt $b64.Length; $i+=3000) { "SHEET_B64:" + $b64.Substring($i, [math]::Min(3000, $b64.Length-$i)) }
             } else { "sheet.png MISSING" }
-          }
+          } else { "no sheet to build" }
+          exit 0
 
       - name: Upload the capture
         if: always()
@@ -88,3 +110,5 @@ jobs:
             cap.mp4
             sheet.png
             frame.png
+            copyfromscreen.png
+            gdigrab.log
