@@ -170,7 +170,7 @@ Say ('Command Prompt window: ' + $hostProc.ProcessName + ' - ' + $hostProc.MainW
 
 $focused = $false
 for ($i = 0; $i -lt 6 -and -not $focused; $i++) {
-    [void][FirstByte.Win]::ShowWindow($hostProc.MainWindowHandle, 9)
+    [void][FirstByte.Win]::ShowWindow($hostProc.MainWindowHandle, 3)
     [void][FirstByte.Win]::SetForegroundWindow($hostProc.MainWindowHandle)
     Start-Sleep -Milliseconds 300
     $focused = [bool]$shell.AppActivate($hostProc.Id)
