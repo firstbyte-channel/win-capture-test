@@ -145,3 +145,29 @@ jobs:
             desktop.png
             desktop.mp4
             desktop.log
+
+  windowtest:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Can this session make a window
+        shell: pwsh
+        run: |
+          $p = Start-Process cmd.exe -ArgumentList '/k','title First Byte Capture' -PassThru
+          Start-Sleep -Seconds 4
+          $p.Refresh()
+          "cmd exited: " + $p.HasExited
+          "cmd handle: " + $p.MainWindowHandle
+          "cmd title: [" + $p.MainWindowTitle + "]"
+          "--- processes with windows ---"
+          Get-Process | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.ProcessName + " | " + $_.Id + " | [" + $_.MainWindowTitle + "]" }
+          "--- console hosts ---"
+          Get-Process conhost,WindowsTerminal,OpenConsole -ErrorAction SilentlyContinue | ForEach-Object { $_.ProcessName + " " + $_.Id }
+          $n = Start-Process notepad -PassThru
+          Start-Sleep -Seconds 3
+          $n.Refresh()
+          "notepad handle: " + $n.MainWindowHandle + " title: [" + $n.MainWindowTitle + "]"
+          $ws = New-Object -ComObject WScript.Shell
+          "appactivate by title: " + $ws.AppActivate('First Byte Capture')
+          "appactivate by notepad id: " + $ws.AppActivate($n.Id)
+          exit 0
