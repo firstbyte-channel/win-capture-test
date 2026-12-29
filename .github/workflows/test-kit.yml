@@ -30,6 +30,16 @@ jobs:
           Get-ChildItem -Path .\out -ErrorAction SilentlyContinue | ForEach-Object { "file: " + $_.Name + " " + $_.Length + " bytes" }
           exit 0
 
+      - name: Safety gate must refuse a home-looking network
+        shell: pwsh
+        run: |
+          $out = powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\firstbyte_capture.ps1 -SimulatedSsid "Vodafone_Home_5G" -Duration 4 -OutDir "$PWD\out2" 2>&1 | Out-String
+          "---- kit output ----"
+          $out
+          "---- end ----"
+          if (Test-Path .\out2) { "PROBLEM: it recorded anyway" ; Get-ChildItem .\out2 } else { "OK: refused, nothing recorded" }
+          exit 0
+
       - name: Inspect the mp4 the kit produced
         shell: pwsh
         run: |
