@@ -145,16 +145,43 @@ $stamp = Get-Date -Format 'yyyy-MM-dd_HHmm'
 $outFile = Join-Path $OutDir ("FirstByte_wifi_" + $stamp + ".mp4")
 
 Head 'Opening Command Prompt'
-$cmdProc = Start-Process -FilePath 'cmd.exe' -ArgumentList '/k', 'mode con: cols=96 lines=26' -PassThru
-Start-Sleep -Milliseconds 1500
+$cmdTitle = 'First Byte Capture'
+$cmdProc = Start-Process -FilePath 'cmd.exe' -WindowStyle Normal -PassThru -ArgumentList @(
+    '/k', ('title ' + $cmdTitle + ' && mode con: cols=96 lines=26'))
+
+for ($i = 0; $i -lt 24; $i++) {
+    Start-Sleep -Milliseconds 250
+    $cmdProc.Refresh()
+    if ($cmdProc.HasExited) { break }
+    if ($cmdProc.MainWindowHandle -ne 0) { break }
+}
+if ($cmdProc.HasExited) { throw 'The Command Prompt window closed straight away. Run the script again.' }
+
+Add-Type -Namespace FirstByte -Name Win -MemberDefinition @'
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+'@
 
 $shell = New-Object -ComObject WScript.Shell
-$focused = $shell.AppActivate($cmdProc.Id)
+$focused = $false
+for ($i = 0; $i -lt 8 -and -not $focused; $i++) {
+    $focused = [bool]$shell.AppActivate($cmdProc.Id)
+    if (-not $focused) { $focused = [bool]$shell.AppActivate($cmdTitle) }
+    if (-not $focused -and $cmdProc.MainWindowHandle -ne 0) {
+        [void][FirstByte.Win]::ShowWindow($cmdProc.MainWindowHandle, 9)
+        [void][FirstByte.Win]::SetForegroundWindow($cmdProc.MainWindowHandle)
+        Start-Sleep -Milliseconds 400
+        $focused = [bool]$shell.AppActivate($cmdProc.Id)
+    }
+    if (-not $focused) { Start-Sleep -Milliseconds 500 }
+}
 Start-Sleep -Milliseconds 600
 if (-not $focused) {
+    Say ('Command Prompt window handle: ' + $cmdProc.MainWindowHandle) 'Yellow'
     Say 'Could not bring the Command Prompt window to the front. Close other windows and run again.' 'Red'
     throw 'Command Prompt did not take focus.'
 }
+Say 'Command Prompt is in front, starting the recording.' 'Green'
 
 function Type-Slow($text) {
     foreach ($ch in $text.ToCharArray()) {
